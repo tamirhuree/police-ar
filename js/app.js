@@ -8,7 +8,7 @@ if (isDesk) document.body.classList.add('desk');
 // ---------- prefetch heavy files with real byte progress ----------
 const FILES = [
   ['lib/three.module.js', 10], ['lib/mindar/controller-mGt1s8dJ.js', 32], ['lib/mindar/mindar-image-three.prod.js', 6],
-  ['assets/targets.mind', 7], ['assets/capbadge.png', 9], ['assets/chestbadge.png', 3], ['assets/voice.mp3', 3], ['assets/appear.mp3', 1],
+  ['assets/targets.mind', 7], ['assets/capbadge.png', 9], ['assets/chestbadge.png', 3], ['assets/voice.m4a', 4], ['assets/appear.mp3', 1],
   ['js/ar.js', 1], ['js/character.js', 1], ['js/textures.js', 1], ['lib/mindar/ui-fBadYuor.js', 1],
   ['assets/face/boy_face.png', 2], ['assets/face/girl_face.png', 2], ['assets/env.json', 1],
 ];

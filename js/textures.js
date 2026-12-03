@@ -135,6 +135,22 @@ export class DrawnFace {
     this.tex = new THREE.CanvasTexture(this.c);
     this.tex.colorSpace = THREE.SRGBColorSpace;
     this.tex.anisotropy = 8;
+    // Fade the drawing's face-edge shading on the cheeks into plain skin: without
+    // sideburns that part of the head shows. Rows above the eyebrows are left as drawn.
+    {
+      const S = this.S, rx = 0.459 * S, ry = 0.393 * S;
+      this.edge = canvas(S, S);
+      const eg = this.edge.getContext('2d');
+      eg.setTransform(1, 0, 0, ry / rx, 0.488 * S, 0.498 * S);
+      const gr = eg.createRadialGradient(0, 0, 0.76 * rx, 0, 0, 0.91 * rx);
+      gr.addColorStop(0, set.meta.skin + '00'); gr.addColorStop(1, set.meta.skin);
+      eg.fillStyle = gr; eg.fillRect(-2 * rx, -2 * rx, 4 * rx, 4 * rx);
+      eg.setTransform(1, 0, 0, 1, 0, 0);
+      eg.globalCompositeOperation = 'destination-in';
+      const top = eg.createLinearGradient(0, 0.2 * S, 0, 0.27 * S);
+      top.addColorStop(0, '#0000'); top.addColorStop(1, '#000f');
+      eg.fillStyle = top; eg.fillRect(0, 0, S, S);
+    }
     this.key = null;
     this.draw({ mouth: 0.75, blink: 0 });
   }
@@ -147,6 +163,7 @@ export class DrawnFace {
     this.key = key;
     const { g, S } = this, { base, eyes, mouth: mimg, meta } = this.set;
     g.drawImage(base, 0, 0, S, S);
+    g.drawImage(this.edge, 0, 0);
     meta.eyes.forEach((e, i) => {
       if (b < 0.95) {
         const lid = e.y + e.h * 0.92 * b;

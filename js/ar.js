@@ -6,9 +6,15 @@ import { sparkleTexture, rng } from './textures.js';
 // ---------- timeline (seconds after the logo is found) ----------
 const POP = { boy: 0.0, girl: 0.25 };
 const VOICE_AT = 1.1;
-const WAVE_START = VOICE_AT + 8.05;
+const VOICE_SKIP = 1.5; // silence at the start of voice.m4a, skipped on playback
+// The times below are seconds of the voice, counted after the skipped silence.
+const VOICE_END = 27.05;
+const WAVE_START = VOICE_AT + VOICE_END + 0.05;
 const WAVE_END = WAVE_START + 2.9;
-const SEGS = [['boy', 0.0, 2.25], ['girl', 2.25, 4.1], ['boy', 4.1, 5.35], ['girl', 5.35, 8.3]];
+const SEGS = [['boy', 0.0, 8.0], ['girl', 8.0, 13.3], ['boy', 13.3, 19.38], ['girl', 19.38, 27.3]];
+const GREET = { boy: [0.15, 1.9], girl: [8.25, 9.9] };                          // outer arm up
+const EXPLAIN = { boy: [[5.16, 7.75], [14.86, 19.2]], girl: [[21.52, 24.75]] };  // inner arm forward
+const AUDIO = { appear: 'appear.mp3', voice: 'voice.m4a' };
 const SLOT = { boy: new THREE.Vector3(-0.4, 0, 0.0), girl: new THREE.Vector3(0.4, 0, 0.0) };
 const BASE_YAW = { boy: 0.1, girl: -0.1 };
 const GIRL_SCALE = 1.0;
@@ -33,14 +39,14 @@ const clock = () => (actx && actx.state === 'running' ? actx.currentTime : perfo
 
 // ---------- audio ----------
 async function loadAudio(name) {
-  const r = await fetch(`assets/${name}.mp3`);
+  const r = await fetch(`assets/${AUDIO[name]}`);
   const ab = await r.arrayBuffer();
   return await new Promise((res, rej) => actx.decodeAudioData(ab, res, rej));
 }
-function play(name, when) {
+function play(name, when, offset = 0) {
   if (!actx || !buffers[name]) return;
   const s = actx.createBufferSource();
-  s.buffer = buffers[name]; s.connect(gainNode); s.start(when);
+  s.buffer = buffers[name]; s.connect(gainNode); s.start(when, offset);
   sources.push(s);
 }
 function stopAudio() { for (const s of sources) { try { s.stop(); } catch (e) {} } sources = []; }
@@ -51,7 +57,7 @@ function beginSequence() {
   tStart = clock();
   if (actx && actx.state === 'running') {
     play('appear', actx.currentTime + 0.02);
-    play('voice', actx.currentTime + VOICE_AT);
+    play('voice', actx.currentTime + VOICE_AT, VOICE_SKIP);
   }
 }
 
@@ -154,10 +160,9 @@ function animateChar(who, rig, t, now) {
   const outer = isBoy ? -1 : 1, inner = -outer;
   const rest = (sx) => ({ raise: 0.02 * Math.sin(now * 1.1 + sx + ph), elbow: 0.12, fwd: 0.06, elbowFwd: 0.18 });
   s.arms[outer] = rest(outer); s.arms[inner] = rest(inner);
-  const greet = isBoy ? [VOICE_AT + 0.05, VOICE_AT + 1.85] : [VOICE_AT + 2.3, VOICE_AT + 3.9];
-  const gw = smooth(greet[0], greet[0] + 0.35, t) * (1 - smooth(greet[1] - 0.35, greet[1], t));
-  const later = isBoy ? [VOICE_AT + 4.15, VOICE_AT + 5.3] : [VOICE_AT + 5.45, VOICE_AT + 8.1];
-  const ew = smooth(later[0], later[0] + 0.35, t) * (1 - smooth(later[1] - 0.4, later[1], t));
+  const span = ([a, b], ramp) => smooth(a, a + 0.35, vt) * (1 - smooth(b - ramp, b, vt));
+  const gw = span(GREET[who], 0.35);
+  const ew = Math.max(...EXPLAIN[who].map((s) => span(s, 0.4)));
   const wv = (f) => Math.sin(2 * Math.PI * f * now + ph);
   {
     const a = s.arms[outer], g = Math.max(gw, waveW);

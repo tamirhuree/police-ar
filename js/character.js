@@ -225,8 +225,20 @@ export function buildCharacter({ girl = false } = {}) {
 
   // ---------- hair ----------
   {
-    const open = 0.95, tl = girl ? 0.74 : 0.6;
-    const g = new THREE.SphereGeometry(1, 56, 36, Math.PI / 2 + open, Math.PI * 2 - 2 * open, 0, Math.PI * tl);
+    // Shell open at the face. Under the cap the opening widens so the hair runs
+    // behind the ears instead of coming down in front of them (no sideburns).
+    const tl = girl ? 0.74 : 0.6;
+    const g = new THREE.SphereGeometry(1, 56, 36, 0, Math.PI * 2, 0, Math.PI * tl);
+    {
+      const pos = g.attributes.position, nrm = g.attributes.normal, uv = g.attributes.uv;
+      for (let i = 0; i < pos.count; i++) {
+        const th = (1 - uv.getY(i)) * Math.PI * tl, cy = Math.cos(th), sy = Math.sin(th);
+        const open = THREE.MathUtils.lerp(1.65, 0.95, THREE.MathUtils.smoothstep(cy, 0.3, 0.55));
+        const phi = Math.PI / 2 + open + Math.min(1, uv.getX(i)) * (Math.PI * 2 - 2 * open);
+        pos.setXYZ(i, -Math.cos(phi) * sy, cy, Math.sin(phi) * sy);
+        nrm.setXYZ(i, -Math.cos(phi) * sy, cy, Math.sin(phi) * sy);
+      }
+    }
     g.scale(Hd.HX * (girl ? 1.1 : 1.06), Hd.HYt * 1.06, Hd.HZ * (girl ? 1.1 : 1.06));
     const shell = M(g, hairMat); shell.position.set(0, 0.012, -0.014); head.add(shell);
     const lock = (x, y, z, rx, ry, rz, rotZ, rotY = 0) => {
@@ -244,14 +256,10 @@ export function buildCharacter({ girl = false } = {}) {
     });
     if (!girl) {
       fringe([-0.15, -0.1, -0.05, 0, 0.05, 0.1, 0.15], 0.192, 0.042, 0.032, (x, i) => (i % 2 ? 0.18 : -0.18) - x * 1.2);
-      for (const sx of [-1, 1]) {
-        lock(sx * 0.19, 0.08, 0.06, 0.026, 0.07, 0.04, sx * 0.12, sx * 0.5);   // sideburn in front of the ear
-        lock(sx * 0.165, 0.15, 0.1, 0.03, 0.04, 0.03, sx * 0.4, sx * 0.4);     // temple lock under the cap
-      }
+      for (const sx of [-1, 1]) lock(sx * 0.165, 0.15, 0.1, 0.03, 0.04, 0.03, sx * 0.4, sx * 0.4);   // temple lock under the cap
     } else {
       fringe([-0.14, -0.085, -0.03, 0.03, 0.085, 0.14], 0.185, 0.042, 0.04, (x) => -x * 3.2);
       for (const sx of [-1, 1]) {
-        lock(sx * 0.17, 0.12, 0.08, 0.04, 0.06, 0.04, sx * 0.35, sx * 0.45);   // swept bang at the temple
         lock(sx * 0.195, 0.0, -0.05, 0.042, 0.12, 0.075, sx * 0.05);             // side hair behind the ear
         // pom-pom hair tie + pigtail
         const pt = new THREE.Group(); pt.position.set(sx * 0.165, -0.165, -0.015); head.add(pt);
