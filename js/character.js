@@ -227,20 +227,30 @@ export function buildCharacter({ girl = false } = {}) {
   {
     // Shell open at the face. Under the cap the opening widens so the hair runs
     // behind the ears instead of coming down in front of them (no sideburns).
+    // The girl's hair is also pulled close to the head there, following the jaw,
+    // so none of it shows between her face and ears.
     const tl = girl ? 0.74 : 0.6;
+    const SX = girl ? 1.1 : 1.06, SY = 1.06, SZ = girl ? 1.1 : 1.06, OY = 0.012;
     const g = new THREE.SphereGeometry(1, 56, 36, 0, Math.PI * 2, 0, Math.PI * tl);
     {
-      const pos = g.attributes.position, nrm = g.attributes.normal, uv = g.attributes.uv;
+      const { lerp, smoothstep } = THREE.MathUtils;
+      const pos = g.attributes.position, uv = g.attributes.uv;
       for (let i = 0; i < pos.count; i++) {
         const th = (1 - uv.getY(i)) * Math.PI * tl, cy = Math.cos(th), sy = Math.sin(th);
-        const open = THREE.MathUtils.lerp(1.65, 0.95, THREE.MathUtils.smoothstep(cy, 0.3, 0.55));
+        const below = 1 - smoothstep(cy, 0.3, 0.55); // 0 under the cap, 1 below its line
+        const open = lerp(0.95, girl ? 1.75 : 1.65, below);
         const phi = Math.PI / 2 + open + Math.min(1, uv.getX(i)) * (Math.PI * 2 - 2 * open);
-        pos.setXYZ(i, -Math.cos(phi) * sy, cy, Math.sin(phi) * sy);
-        nrm.setXYZ(i, -Math.cos(phi) * sy, cy, Math.sin(phi) * sy);
+        let x = -Math.cos(phi) * sy * Hd.HX * SX, z = Math.sin(phi) * sy * Hd.HZ * SZ;
+        const y = cy * Hd.HYt * SY;
+        if (girl) {
+          x *= lerp(1, 1.03 / SX, below);
+          if (y + OY < 0) { const q = ((y + OY) / Hd.HY) ** 2; x *= 1 - 0.13 * q; z *= 1 - 0.05 * q; }
+        }
+        pos.setXYZ(i, x, y, z);
       }
+      g.computeVertexNormals();
     }
-    g.scale(Hd.HX * (girl ? 1.1 : 1.06), Hd.HYt * 1.06, Hd.HZ * (girl ? 1.1 : 1.06));
-    const shell = M(g, hairMat); shell.position.set(0, 0.012, -0.014); head.add(shell);
+    const shell = M(g, hairMat); shell.position.set(0, OY, -0.014); head.add(shell);
     const lock = (x, y, z, rx, ry, rz, rotZ, rotY = 0) => {
       const m = ellipsoid(rx, ry, rz, hairMat, true, 18, 12);
       m.position.set(x, y, z); m.rotation.set(0, rotY, rotZ); head.add(m); return m;
@@ -260,9 +270,9 @@ export function buildCharacter({ girl = false } = {}) {
     } else {
       fringe([-0.14, -0.085, -0.03, 0.03, 0.085, 0.14], 0.185, 0.042, 0.04, (x) => -x * 3.2);
       for (const sx of [-1, 1]) {
-        lock(sx * 0.195, 0.0, -0.05, 0.042, 0.12, 0.075, sx * 0.05);             // side hair behind the ear
-        // pom-pom hair tie + pigtail
-        const pt = new THREE.Group(); pt.position.set(sx * 0.165, -0.165, -0.015); head.add(pt);
+        lock(sx * 0.17, -0.03, -0.1, 0.036, 0.1, 0.06, sx * 0.05);               // hair behind the ear
+        // pom-pom hair tie + pigtail, tied behind the ear
+        const pt = new THREE.Group(); pt.position.set(sx * 0.15, -0.15, -0.075); head.add(pt);
         const fib = [[0, 0, 0]];
         for (let j = 0; j < 7; j++) { const yv = 1 - (j + 0.5) / 7 * 2, rr = Math.sqrt(1 - yv * yv), th = j * 2.39996; fib.push([Math.cos(th) * rr, yv, Math.sin(th) * rr]); }
         fib.forEach(([fx, fy, fz]) => {

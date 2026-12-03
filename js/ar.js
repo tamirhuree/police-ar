@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildCharacter, loadCharacterAssets } from './character.js';
-import { sparkleTexture, rng } from './textures.js';
+import { sparkleTexture, starTexture, haloTexture, rng } from './textures.js';
 
 // ---------- timeline (seconds after the logo is found) ----------
 const POP = { boy: 0.0, girl: 0.25 };
@@ -15,6 +15,7 @@ const SEGS = [['boy', 0.0, 8.0], ['girl', 8.0, 13.3], ['boy', 13.3, 19.38], ['gi
 const GREET = { boy: [0.15, 1.9], girl: [8.25, 9.9] };                          // outer arm up
 const EXPLAIN = { boy: [[5.16, 7.75], [14.86, 19.2]], girl: [[21.52, 24.75]] };  // inner arm forward
 const AUDIO = { appear: 'appear.mp3', voice: 'voice.m4a' };
+const CONFETTI_AT = 1.0; // small burst once both have landed; a big one at WAVE_START
 const SLOT = { boy: new THREE.Vector3(-0.4, 0, 0.0), girl: new THREE.Vector3(0.4, 0, 0.0) };
 const BASE_YAW = { boy: 0.1, girl: -0.1 };
 const GIRL_SCALE = 1.0;
@@ -32,7 +33,7 @@ let cb = {};
 let actx = null, gainNode = null;
 const buffers = {};
 let sources = [];
-let mindar, renderer, scene, camera, anchor, stage, turn, boy, girl, fx, blobs, ENV, sparkMats = [];
+let mindar, renderer, scene, camera, anchor, stage, turn, boy, girl, fx, blobs, deco, ENV, sparkMats = [];
 let playing = false, tStart = 0, visible = false, lostAt = 0, endedSent = false, captureCb = null;
 
 const clock = () => (actx && actx.state === 'running' ? actx.currentTime : performance.now() / 1000);
@@ -68,6 +69,28 @@ function gradCanvas(stops) {
   const gr = g.createLinearGradient(0, 0, 0, 256); stops.forEach(([o, a]) => gr.addColorStop(o, `rgba(255,255,255,${a})`));
   g.fillStyle = gr; g.fillRect(0, 0, 8, 256); return new THREE.CanvasTexture(c);
 }
+// Sprites sized in world units (uScale is set every frame in loop()). Additive by
+// default; `over` draws them as ordinary see-through sprites, visible on light backgrounds too.
+function spritePoints(n, map, color, over = false) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(n * 3), 3));
+  geo.setAttribute('aSize', new THREE.Float32BufferAttribute(new Float32Array(n), 1));
+  geo.setAttribute('aAlpha', new THREE.Float32BufferAttribute(new Float32Array(n), 1));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { map: { value: map }, uScale: { value: 1000 }, color: { value: color } },
+    vertexShader: 'attribute float aSize; attribute float aAlpha; varying float vA; uniform float uScale;\nvoid main(){ vA=aAlpha; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=aSize*uScale/max(0.001,-mv.z); gl_Position=projectionMatrix*mv; }',
+    fragmentShader: over
+      ? 'uniform sampler2D map; uniform vec3 color; varying float vA;\nvoid main(){ vec4 c=texture2D(map, gl_PointCoord); float a=c.a*vA; gl_FragColor=vec4(color*c.rgb*a, a); }'
+      : 'uniform sampler2D map; uniform vec3 color; varying float vA;\nvoid main(){ vec4 c=texture2D(map, gl_PointCoord); gl_FragColor=vec4(color*c.rgb*vA, c.a*vA); }',
+    transparent: true, depthWrite: false,
+    ...(over
+      ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }
+      : { blending: THREE.AdditiveBlending }),
+  });
+  sparkMats.push(mat);
+  const pts = new THREE.Points(geo, mat); pts.frustumCulled = false;
+  return { geo, pts };
+}
 function makeFX(parent, slot, seed, spark, columnTex) {
   const grp = new THREE.Group(); grp.position.copy(slot); parent.add(grp);
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.36, 72), addMat(0x9fe6ff)); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; grp.add(ring);
@@ -76,18 +99,8 @@ function makeFX(parent, slot, seed, spark, columnTex) {
   const column = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 2.6, 48, 1, true), colMat); grp.add(column);
   const N = 120, R = rng(seed);
   const P = Array.from({ length: N }, () => ({ r: 0.1 + R() * 0.5, th: R() * Math.PI * 2, v: 0.8 + R() * 1.6, d: R() * 0.55, L: 0.6 + R() * 0.7, s: 0.03 + R() * 0.06, tw: R() * 6 }));
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(N * 3), 3));
-  geo.setAttribute('aSize', new THREE.Float32BufferAttribute(new Float32Array(N), 1));
-  geo.setAttribute('aAlpha', new THREE.Float32BufferAttribute(new Float32Array(N), 1));
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { map: { value: spark }, uScale: { value: 1000 }, color: { value: new THREE.Color(1.0, 0.95, 0.8) } },
-    vertexShader: 'attribute float aSize; attribute float aAlpha; varying float vA; uniform float uScale;\nvoid main(){ vA=aAlpha; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=aSize*uScale/max(0.001,-mv.z); gl_Position=projectionMatrix*mv; }',
-    fragmentShader: 'uniform sampler2D map; uniform vec3 color; varying float vA;\nvoid main(){ vec4 c=texture2D(map, gl_PointCoord); gl_FragColor=vec4(color*c.rgb*vA, c.a*vA); }',
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  });
-  sparkMats.push(mat);
-  const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; grp.add(pts);
+  const { geo, pts } = spritePoints(N, spark, new THREE.Color(1.0, 0.95, 0.8));
+  grp.add(pts);
   return {
     update(t, t0) {
       const k = t - t0;
@@ -107,6 +120,92 @@ function makeFX(parent, slot, seed, spark, columnTex) {
         sz[i] = p.s * (0.6 + 0.4 * Math.sin(tau * 18 + p.tw)); al[i] = Math.sin(Math.PI * f);
       });
       geo.attributes.position.needsUpdate = geo.attributes.aSize.needsUpdate = geo.attributes.aAlpha.needsUpdate = true;
+    },
+  };
+}
+
+// ---------- decorations ----------
+// Paper confetti fired from two cannons at the sides of the logo. Positions are a
+// closed-form function of time (drag + gravity), so replays and pauses stay exact.
+const CONFETTI_COLORS = [0xc8392d, 0xf2c14e, 0x3a4fd0, 0xffffff, 0x8fd8ff, 0xff8fb1];
+function makeConfetti(parent, n, seed, power = 1) {
+  const R = rng(seed);
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.05, 0.03), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false }), n);
+  mesh.frustumCulled = false; mesh.visible = false; parent.add(mesh);
+  const P = Array.from({ length: n }, (_, i) => {
+    const side = i % 2 ? 1 : -1;
+    return {
+      x: side * (0.95 + R() * 0.1), z: -0.05 + R() * 0.2,
+      vx: -side * (0.3 + R() * 1.3) * power, vy: (5.5 + R() * 2.5) * power, vz: (R() - 0.3) * 1.2,
+      d: R() * 0.18, life: 3.2 + R() * 1.0, ph: R() * 6.28, sw: 0.04 + R() * 0.07, sf: 3 + R() * 4,
+      spin: [4 + R() * 8, (R() - 0.5) * 8, (R() - 0.5) * 6],
+      col: new THREE.Color(CONFETTI_COLORS[Math.floor(R() * CONFETTI_COLORS.length)]),
+    };
+  });
+  P.forEach((o, i) => mesh.setColorAt(i, o.col));
+  const K = 2.2, G = 2.6; // air drag and gravity, stage units
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
+  return {
+    update(t, t0) {
+      if (t < t0 || t > t0 + 4.5) { mesh.visible = false; return; }
+      let any = false;
+      P.forEach((o, i) => {
+        const tau = t - t0 - o.d;
+        if (tau < 0 || tau > o.life) { s.setScalar(0); m4.compose(p, q, s); mesh.setMatrixAt(i, m4); return; }
+        any = true;
+        const f = (1 - Math.exp(-K * tau)) / K;
+        const y = 0.05 + (o.vy + G / K) * f - (G / K) * tau;
+        p.set(o.x + o.vx * f + smooth(0.3, 1.0, tau) * o.sw * Math.sin(tau * o.sf + o.ph), y, o.z + o.vz * f);
+        const a = o.spin[0] * tau + o.ph;
+        e.set(a, o.spin[1] * tau, o.spin[2] * tau); q.setFromEuler(e);
+        s.setScalar(Math.min(1, tau / 0.06) * (1 - smooth(o.life - 0.5, o.life, tau)) * smooth(0.0, 0.3, y));
+        m4.compose(p, q, s); mesh.setMatrixAt(i, m4);
+        mesh.setColorAt(i, c.copy(o.col).multiplyScalar(0.6 + 0.4 * Math.abs(Math.cos(a))));
+      });
+      mesh.visible = any;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor.needsUpdate = true;
+    },
+  };
+}
+// Gold stars drifting slowly upwards around the pair, twinkling: two thirds behind
+// them, the rest at the sides in front, never in front of a face.
+function makeStars(parent, n, seed, tex) {
+  const R = rng(seed);
+  const S = Array.from({ length: n }, (_, i) => {
+    const back = i % 3 !== 0;
+    const x = back ? (R() * 2 - 1) * 1.15 : (R() < 0.5 ? -1 : 1) * (0.8 + R() * 0.35);
+    const z = back ? -0.3 - R() * 0.35 : R() * 0.3;
+    return { x, z, u: R(), s: 0.1 + R() * 0.07, ph: R() * 6.28, sp: 0.7 + R() * 0.9, rise: 0.035 + R() * 0.04 };
+  });
+  const { geo, pts } = spritePoints(n, tex, new THREE.Color(1, 1, 1), true);
+  parent.add(pts);
+  const pos = geo.attributes.position.array, sz = geo.attributes.aSize.array, al = geo.attributes.aAlpha.array;
+  return {
+    update(show, now, boost) {
+      pts.visible = show > 0.001;
+      if (!pts.visible) return;
+      S.forEach((o, i) => {
+        const u = (o.u + o.rise * now) % 1, tw = 0.5 + 0.5 * Math.sin(now * o.sp * 2.6 + o.ph);
+        pos[i * 3] = o.x + 0.05 * Math.sin(now * o.sp + o.ph); pos[i * 3 + 1] = 0.35 + u * 1.95; pos[i * 3 + 2] = o.z;
+        sz[i] = o.s * (0.65 + 0.55 * tw) * (1 + 0.5 * boost);
+        al[i] = show * smooth(0, 0.12, u) * (1 - smooth(0.82, 1, u)) * (0.35 + 0.65 * tw);
+      });
+      geo.attributes.position.needsUpdate = geo.attributes.aSize.needsUpdate = geo.attributes.aAlpha.needsUpdate = true;
+    },
+  };
+}
+// Turning dashed ring on the floor under whoever is speaking.
+function makeHalo(parent, slot, tex, color) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), new THREE.MeshBasicMaterial({ map: tex, color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(slot.x, 0.006, slot.z); m.renderOrder = -1; m.visible = false; parent.add(m);
+  return {
+    update(w, now) {
+      m.visible = w > 0.01;
+      if (!m.visible) return;
+      m.material.opacity = 0.75 * w * (0.8 + 0.2 * Math.sin(now * 5));
+      m.rotation.z = now * 0.7;
+      m.scale.setScalar(0.85 + 0.15 * w);
     },
   };
 }
@@ -132,10 +231,13 @@ function animateChar(who, rig, t, now) {
   const p = clamp((t - t0) / 0.8);
   const scale = (t < t0 ? 0 : easeOutBack(p)) * (isBoy ? 1 : GIRL_SCALE);
   rig.root.visible = scale > 0.01;
-  rig.root.scale.setScalar(Math.max(0.001, scale));
   rig.root.rotation.set(-0.16 * lookUp, BASE_YAW[who] - (1 - easeOutCubic(p)) * Math.PI * 2, 0, 'YXZ');
   const lift = t < t0 + 0.8 ? 0.25 * Math.sin(Math.PI * p) : 0;
   rig.root.position.y = lift;
+  const land = (t - t0 - 0.8) / 0.5; // squash a little on landing
+  const sq = land > 0 && land < 1 ? 0.09 * Math.sin(Math.PI * land) * (1 - land) : 0;
+  const sc = Math.max(0.001, scale);
+  rig.root.scale.set(sc * (1 + 0.6 * sq), sc * (1 - sq), sc * (1 + 0.6 * sq));
   blobs[who].scale.setScalar(Math.max(0.001, scale));
   blobs[who].material.opacity = rig.root.visible ? 0.75 * (1 - lift * 2.5) : 0;
   if (!rig.root.visible) return;
@@ -178,7 +280,9 @@ function animateChar(who, rig, t, now) {
     a.elbowFwd = lerp(a.elbowFwd, 1.25, ew);
     a.elbow = lerp(a.elbow, 0.2, ew);
   }
-  rig.body.position.y = 0.025 * Math.abs(Math.sin(now * Math.PI * 2.1 + ph)) * waveW;
+  const hk = (vt - GREET[who][0]) / 0.45; // small hop as the greeting starts
+  const hop = hk > 0 && hk < 1 ? 0.06 * Math.sin(Math.PI * hk) : 0;
+  rig.body.position.y = 0.025 * Math.abs(Math.sin(now * Math.PI * 2.1 + ph)) * waveW + hop + 0.01 * talk;
   rig.pose(s);
 }
 
@@ -209,6 +313,7 @@ function loop() {
   animateChar('boy', boy, t, now);
   animateChar('girl', girl, t, now);
   fx.boy.update(t, POP.boy); fx.girl.update(t, POP.girl);
+  deco.update(t, now);
   tmpScale.setFromMatrixScale(stage.matrixWorld);
   const us = renderer.domElement.height / 2 * camera.projectionMatrix.elements[5] * tmpScale.x;
   for (const m of sparkMats) m.uniforms.uScale.value = us;
@@ -267,6 +372,20 @@ export async function startAR({ container, audioContext, onProgress = () => {}, 
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.42), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: 0 }));
     m.rotation.x = -Math.PI / 2; m.position.copy(SLOT[who]); m.position.y = 0.004; m.renderOrder = -1;
     turn.add(m); blobs[who] = m;
+  }
+  {
+    const confettiHello = makeConfetti(turn, 70, 11, 0.85), confettiBye = makeConfetti(turn, 150, 23);
+    const stars = makeStars(turn, 21, 31, starTexture());
+    const ring = haloTexture();
+    const halos = { boy: makeHalo(turn, SLOT.boy, ring, 0xffcf5a), girl: makeHalo(turn, SLOT.girl, ring, 0xffcf5a) };
+    deco = {
+      update(t, now) {
+        confettiHello.update(t, CONFETTI_AT); confettiBye.update(t, WAVE_START);
+        const bye = smooth(WAVE_START, WAVE_START + 0.5, t) * (1 - smooth(WAVE_END, WAVE_END + 1, t));
+        stars.update(smooth(1.0, 2.2, t), now, bye);
+        for (const who of ['boy', 'girl']) halos[who].update(speakW(who, t - VOICE_AT), now);
+      },
+    };
   }
   stage.position.copy(P_WALL);
 

@@ -186,6 +186,42 @@ export class DrawnFace {
   }
 }
 
+// gold five-point star with a soft glow, for the twinkling stars. Its colours are
+// used as they are (no colour-space conversion in the sprite shader).
+export function starTexture() {
+  const S = 128, c = canvas(S, S), g = c.getContext('2d');
+  const glow = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  glow.addColorStop(0, 'rgba(255,225,140,0.55)'); glow.addColorStop(0.45, 'rgba(255,210,110,0.16)'); glow.addColorStop(1, 'rgba(255,210,110,0)');
+  g.fillStyle = glow; g.fillRect(0, 0, S, S);
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = (i % 2 ? 0.15 : 0.36) * S, a = -Math.PI / 2 + (i * Math.PI) / 5;
+    g.lineTo(S / 2 + Math.cos(a) * r, S / 2 + Math.sin(a) * r);
+  }
+  g.closePath();
+  const fill = g.createRadialGradient(S / 2, S * 0.47, 0, S / 2, S / 2, S * 0.36);
+  fill.addColorStop(0, '#fffbe8'); fill.addColorStop(0.45, '#ffe07a'); fill.addColorStop(1, '#ffb52e');
+  g.fillStyle = fill; g.fill();
+  g.lineJoin = 'round'; g.lineWidth = S * 0.025; g.strokeStyle = '#d0860a'; g.stroke();
+  return new THREE.CanvasTexture(c);
+}
+
+// dashed glowing ring for the floor under whoever is speaking
+export function haloTexture() {
+  const S = 256, c = canvas(S, S), g = c.getContext('2d');
+  const gr = g.createRadialGradient(S / 2, S / 2, S * 0.28, S / 2, S / 2, S * 0.5);
+  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.55, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  g.strokeStyle = '#fff'; g.lineCap = 'round';
+  g.lineWidth = S * 0.035; g.setLineDash([S * 0.1, S * 0.06]);
+  g.beginPath(); g.arc(S / 2, S / 2, S * 0.4, 0, Math.PI * 2); g.stroke();
+  g.lineWidth = S * 0.012; g.setLineDash([]);
+  g.beginPath(); g.arc(S / 2, S / 2, S * 0.46, 0, Math.PI * 2); g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 // soft round sparkle sprite
 export function sparkleTexture() {
   const S = 128, c = canvas(S, S), g = c.getContext('2d');
