@@ -19,7 +19,7 @@ const CONFETTI_AT = 1.0; // small burst once both have landed; a big one at WAVE
 const SLOT = { boy: new THREE.Vector3(-0.4, 0, 0.0), girl: new THREE.Vector3(0.4, 0, 0.0) };
 const BASE_YAW = { boy: 0.1, girl: -0.1 };
 const GIRL_SCALE = 1.0;
-const STAGE_SCALE = 0.48;
+const STAGE_SCALE = 0.68;
 const LOST_RESET = 2.5;
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -288,7 +288,7 @@ function animateChar(who, rig, t, now) {
 
 // ---------- stage placement ----------
 // The logo hangs on a wall or shows on a screen: the characters always stand upright in front of it.
-const P_WALL = new THREE.Vector3(0, -0.5, 0.28);
+const P_WALL = new THREE.Vector3(0, -0.5, 0.5);
 const camLocal = new THREE.Vector3(), tmpScale = new THREE.Vector3();
 let lookUp = 0; // 0..1, how far above the characters the camera is
 function faceCamera() {
