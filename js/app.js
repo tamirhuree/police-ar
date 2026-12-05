@@ -132,7 +132,7 @@ async function takePhoto() {
   const f = $('flash'); f.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on')));
   shutterSound();
   try { await document.fonts.load('800 20px Nunito'); } catch (e) {}
-  const blob = await ar.capture('Бяцхан цагдаа AR');
+  const blob = await ar.capture('Инновац, дүн шинжилгээний хэлтэс');
   if (!blob) return;
   if (shotUrl) URL.revokeObjectURL(shotUrl);
   shotUrl = URL.createObjectURL(blob);
@@ -195,7 +195,7 @@ $('sound').addEventListener('click', () => {
 });
 $('shutter').addEventListener('click', takePhoto);
 $('shotClose').addEventListener('click', () => show($('shot'), false));
-$('shotShare').addEventListener('click', () => { navigator.share({ files: [shotFile], title: 'Бяцхан цагдаа AR' }).catch(() => {}); });
+$('shotShare').addEventListener('click', () => { navigator.share({ files: [shotFile], title: 'Инновац, дүн шинжилгээний хэлтэс' }).catch(() => {}); });
 $('shotSave').addEventListener('click', () => {
   const a = document.createElement('a'); a.href = shotUrl; a.download = 'bytskhan-tsagdaa.jpg';
   document.body.appendChild(a); a.click(); a.remove();
